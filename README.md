@@ -63,6 +63,31 @@ python chess_pilot.py
 - Promotions work: the arrow shows the pawn move and the app waits for the promoted piece to appear.
 - Use it in games where engine assistance is allowed. Many online chess services (including rated modes in some Roblox chess games) prohibit engine assistance; follow each game's rules.
 
+## Is this safe? (Not a virus)
+
+The whole app is the single readable Python file `chess_pilot.py` (about 1,000 lines, no obfuscation, no bundled binaries, no compiled `.exe`). Here is exactly what it does and does not do:
+
+**What it does**
+- **Reads your screen** — only the rectangle you select with **Select chessboard on screen** (plus a one-time scan around it to snap to the board). It uses Pillow's `ImageGrab`, the same screenshot API any screenshot tool uses.
+- **Draws the suggestion arrow** in its own click-through, always-on-top window. It does **not** move your mouse or send clicks or key presses. It registers one global hotkey, **F8**, to stop.
+- **Starts the Stockfish executable you choose** (via `python-chess`'s UCI launcher) and talks to it over stdin/stdout. Nothing else is launched.
+- **Saves your preferences** (strength, engine path) to `settings.json` next to the script.
+
+**What it does not do**
+- No internet access, no network code, no telemetry, no analytics, no auto-update, no accounts.
+- No reading of Roblox memory, no injection, no DLLs, no packing, no encryption, no `eval`/`exec`, no hidden downloads.
+- No mouse or keyboard automation (the earlier auto-clicking version was removed).
+
+**Why an antivirus or SmartScreen might still warn**
+- It is an unsigned Python script started from a `.bat` file, and it uses screen capture plus Windows APIs (`win32api`, `win32gui`, `ctypes`). Antivirus tools often flag unsigned scripts that do screen capture, even when harmless.
+- If you ever build a standalone `.exe` with PyInstaller, some antivirus engines will almost certainly flag it as a false positive. The project intentionally ships source only.
+
+**How to check for yourself**
+- Read `chess_pilot.py` — search it for `import` and you'll see only the libraries in `requirements.txt`.
+- Run `python test_chess_pilot.py` to see it work on synthetic boards.
+- Upload the source folder (zip) to [VirusTotal](https://www.virustotal.com/) or run it in Windows Sandbox / a VM. Don't run builds from strangers.
+- If you don't trust it, don't run it. That's always the right answer for a script that captures your screen.
+
 ## Development
 
 Run the recognition tests:
