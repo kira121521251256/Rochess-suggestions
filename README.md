@@ -1,0 +1,78 @@
+# Roblox Chess Pilot
+
+A small Windows desktop helper that watches a Roblox chessboard on your screen, asks Stockfish for the best move, and draws an orange suggestion arrow over the board. You make the moves yourself.
+
+Supported games:
+- [Play Chess!](https://www.roblox.com/games/93365009198479/Play-Chess)
+- [RoChess!](https://www.roblox.com/games/130878180532794/RoChess)
+- [Checkmate!](https://www.roblox.com/games/79041347180731/Checkmate)
+
+## Requirements
+
+- Windows 10 or 11
+- Python 3.10 or newer, with Tkinter (included with the python.org installer)
+- [Stockfish](https://stockfishchess.org/download/) for Windows
+
+## Setup
+
+```powershell
+git clone https://github.com/<your-username>/roblox-chess-pilot.git
+cd roblox-chess-pilot
+python -m pip install -r requirements.txt
+```
+
+Put the Stockfish executable anywhere in one of these places:
+
+- `engine/stockfish.exe` inside this folder (the app creates nothing there; just drop it in), or
+- `stockfish.exe` next to `chess_pilot.py`, or
+- a `stockfish/` folder next to this project (the layout used during development), or
+- anywhere on your `PATH`
+
+If Stockfish is somewhere else, click **Locate…** in the app and pick the `.exe` once; the path is remembered in `settings.json`.
+
+## Start
+
+Double-click `Start Chess Pilot.bat`, or run:
+
+```powershell
+python chess_pilot.py
+```
+
+## Use
+
+1. Open Roblox and start a **new match** in one of the games above. The app reconstructs the current opening position from the starting board, so it also works if a move or two has already been made (for example when you play Black).
+2. Keep the entire board visible and unobstructed. Do not move or resize the Roblox window after selecting the board.
+3. In Chess Pilot, click **Select chessboard on screen** and drag roughly around the 8×8 board. The app snaps the selection to the exact grid.
+4. Choose your color: White if your pieces are at the bottom, Black if they are at the top.
+5. Press **Show suggestions**. An orange arrow appears on the board showing Stockfish's recommended move (knights get an L-shaped arrow).
+6. Make that move in Roblox. The arrow disappears; after your opponent moves, the next suggestion appears automatically.
+7. Press **F8** to stop at any time. Closing the app also stops it.
+
+## How it works
+
+- **Screen reading**: the app captures the selected board area and reads each of the 64 squares by comparing the piece's silhouette and brightness against templates learned from the starting position. It never injects into Roblox or reads game memory.
+- **Move tracking**: it searches legal chess moves forward from its last known position until the board matches what it sees, so it keeps up with your moves, the opponent's replies (including fast ones), and recovers if a square is briefly misread.
+- **Suggestions**: Stockfish searches to depth 14 (adjustable with **Strength**, which maps to Stockfish's Skill Level 0–20). The arrow is drawn in a separate click-through, always-on-top window that is excluded from screen capture, so it never blocks your clicks or corrupts the board reading.
+- **Board detection**: after you drag a rough rectangle, the app snaps it to the real 8×8 board by finding the checkerboard region.
+
+## Notes
+
+- The app uses your existing Stockfish installation. It does not bundle Stockfish; download it yourself from the official site.
+- The app learns the piece appearance from the starting position, so it adapts to the game's piece style.
+- It handles the opening from the starting position (including a few moves already played). Joining a game mid-way through a long match is not supported.
+- Promotions work: the arrow shows the pawn move and the app waits for the promoted piece to appear.
+- Use it in games where engine assistance is allowed. Many online chess services (including rated modes in some Roblox chess games) prohibit engine assistance; follow each game's rules.
+
+## Development
+
+Run the recognition tests:
+
+```powershell
+python test_chess_pilot.py
+```
+
+The tests render synthetic boards with a piece font and check that piece reading, move detection, castling, captures, en passant, flipped (Black-side) orientation, mid-opening start, and catch-up after a skipped move all work.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

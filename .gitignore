@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+settings.json
+engine/*.exe
+*.png
+.pytest_cache/
+.venv/
