@@ -13,8 +13,8 @@ This application gives you move suggestions in Roblox chess games — specifical
 ## Setup
 
 ```powershell
-git clone https://github.com/<your-username>/rochess-suggestions.git
-cd rochess-suggestions
+git clone https://github.com/kira121521251256/Rochess-suggestions.git
+cd Rochess-suggestions
 python -m pip install -r requirements.txt
 ```
 
