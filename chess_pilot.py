@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import ctypes.wintypes as wintypes
 import json
+import os
 import threading
 import time
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ import win32api
 import win32con
 import win32gui
 import win32process
-from PIL import Image, ImageDraw, ImageGrab
+from PIL import Image, ImageDraw, ImageFont, ImageGrab
 
 APP_NAME = "Roblox Chess Pilot"
 ROOT = Path(__file__).resolve().parent
@@ -812,175 +813,215 @@ class ChessPilot:
 
 def main() -> None:
     import tkinter as tk
-    from tkinter import filedialog, messagebox, ttk
+    from tkinter import filedialog, messagebox
 
-    BG = "#0d141a"
-    SURFACE = "#16212b"
-    RAISED = "#1e2d3a"
-    BORDER = "#2a3c4a"
-    TEXT = "#e9f2f7"
-    MUTED = "#8ba3b3"
-    ACCENT = "#3ddc97"
-    ACCENT_DARK = "#07261b"
-    DANGER = "#ff6b7a"
+    BG = "#f2f0ea"
+    CARD = "#fbfaf6"
+    BORDER = "#dcd7cc"
+    INK = "#1b2026"
+    MUTED = "#717a84"
+    ACCENT = "#2f6b4f"
+    ACCENT_HOVER = "#3a7e5e"
+    ACCENT_SOFT = "#e6efe9"
+    DANGER = "#a14444"
     FONT = "Segoe UI"
 
     pilot = ChessPilot()
     root = tk.Tk()
-    root.title("Chess Pilot · RoChess")
-    root.geometry("560x760")
-    root.minsize(520, 640)
+    root.title("RoChess Pilot")
     root.configure(bg=BG)
+    root.resizable(False, False)
     root.protocol("WM_DELETE_WINDOW", lambda: (pilot.stop(), root.destroy()))
 
-    style = ttk.Style()
-    style.theme_use("clam")
-    style.configure("Pilot.TCombobox", fieldbackground=RAISED, background=RAISED, foreground=TEXT,
-                    arrowcolor=ACCENT, bordercolor=BORDER, lightcolor=RAISED, darkcolor=RAISED,
-                    selectbackground=RAISED, selectforeground=TEXT, padding=6, arrowsize=14)
-    style.map("Pilot.TCombobox", fieldbackground=[("readonly", RAISED)],
-              foreground=[("readonly", TEXT)], selectbackground=[("readonly", RAISED)],
-              selectforeground=[("readonly", TEXT)], bordercolor=[("focus", ACCENT)])
-    root.option_add("*TCombobox*Listbox.background", RAISED)
-    root.option_add("*TCombobox*Listbox.foreground", TEXT)
-    root.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
-    root.option_add("*TCombobox*Listbox.selectForeground", ACCENT_DARK)
+    try:
+        from PIL import ImageTk
 
-    def make_card(parent, **pack_options):
-        frame = tk.Frame(parent, bg=SURFACE, highlightbackground=BORDER, highlightthickness=1)
+        icon = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(icon)
+        draw.rounded_rectangle((2, 2, 62, 62), radius=14, fill=INK)
+        glyph = ImageFont.truetype(str(Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts" / "seguisym.ttf"), 38)
+        draw.text((32, 33), "♞", font=glyph, fill="#fbfaf6", anchor="mm")
+        icon_image = ImageTk.PhotoImage(icon)
+        root.iconphoto(True, icon_image)
+    except Exception:
+        icon_image = None
+
+    def card(parent, **pack_options):
+        frame = tk.Frame(parent, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
         frame.pack(fill="x", **pack_options)
         return frame
 
-    def section_label(parent, text):
-        return tk.Label(parent, text=text.upper(), bg=SURFACE, fg=MUTED, font=(FONT, 8, "bold"),
-                        anchor="w", padx=16, pady=0)
+    def caption(parent, text):
+        return tk.Label(parent, text=text, bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w")
 
-    def flat_button(parent, text, command, bg, fg, hover, font_size=11, bold=False, pady=10, **pack_options):
-        weight = "bold" if bold else "normal"
-        button = tk.Button(parent, text=text, command=command, bg=bg, fg=fg,
-                           activebackground=hover, activeforeground=fg, disabledforeground=MUTED,
-                           relief="flat", bd=0, highlightthickness=0, cursor="hand2",
-                           font=(FONT, font_size, weight), padx=12, pady=pady)
-        button.pack(**pack_options)
-        button.bind("<Enter>", lambda _e: button.configure(bg=hover) if str(button["state"]) != "disabled" else None)
-        button.bind("<Leave>", lambda _e: button.configure(bg=bg) if str(button["state"]) != "disabled" else None)
-        return button
+    def button(parent, text, command, *, bg, fg, hover_bg, hover_fg=None, bordered=False,
+               font=(FONT, 10), padx=14, pady=8):
+        if bordered:
+            wrapper = tk.Frame(parent, bg=BORDER)
+            widget = tk.Button(wrapper, text=text, command=command, bg=bg, fg=fg, activebackground=hover_bg,
+                               activeforeground=hover_fg or fg, disabledforeground=MUTED, relief="flat", bd=0,
+                               highlightthickness=0, takefocus=0, cursor="hand2", font=font, padx=padx, pady=pady)
+            widget.pack(padx=1, pady=1)
+            result = wrapper
+        else:
+            widget = tk.Button(parent, text=text, command=command, bg=bg, fg=fg, activebackground=hover_bg,
+                               activeforeground=hover_fg or fg, disabledforeground=MUTED, relief="flat", bd=0,
+                               highlightthickness=0, takefocus=0, cursor="hand2", font=font, padx=padx, pady=pady)
+            result = widget
+        widget.bind("<Enter>", lambda _e: widget.configure(bg=hover_bg, fg=hover_fg or fg)
+                    if str(widget["state"]) != "disabled" else None)
+        widget.bind("<Leave>", lambda _e: widget.configure(bg=bg, fg=fg)
+                    if str(widget["state"]) != "disabled" else None)
+        return result
 
     outer = tk.Frame(root, bg=BG)
-    outer.pack(fill="both", expand=True, padx=20, pady=18)
+    outer.pack(fill="both", expand=True, padx=24, pady=22)
 
     header = tk.Frame(outer, bg=BG)
     header.pack(fill="x")
-    badge = tk.Label(header, text="♞", bg=ACCENT, fg=ACCENT_DARK, font=(FONT, 22, "bold"), width=2, height=1)
-    badge.pack(side="left", padx=(0, 12))
+    if icon_image is not None:
+        tk.Label(header, image=icon_image, bg=BG, bd=0).pack(side="left", padx=(0, 12))
     titles = tk.Frame(header, bg=BG)
     titles.pack(side="left", anchor="w")
-    tk.Label(titles, text="Chess Pilot", bg=BG, fg=TEXT, font=(FONT, 22, "bold")).pack(anchor="w")
-    tk.Label(titles, text="Stockfish move suggestions for RoChess", bg=BG, fg=MUTED, font=(FONT, 10)).pack(anchor="w")
+    tk.Label(titles, text="RoChess Pilot", bg=BG, fg=INK, font=(FONT, 17, "bold")).pack(anchor="w")
+    tk.Label(titles, text="Stockfish move suggestions for RoChess", bg=BG, fg=MUTED, font=(FONT, 9)).pack(anchor="w")
+    tk.Label(header, text="Press F8 to stop", bg=BG, fg=MUTED, font=(FONT, 9)).pack(side="right", anchor="s", pady=(0, 2))
 
-    guide = make_card(outer, pady=(16, 12))
-    tk.Frame(guide, bg=SURFACE, height=12).pack()
-    section_label(guide, "How to use").pack(fill="x", pady=(0, 8))
-    steps = [
-        ("1", "Start a new match in RoChess and keep the whole board visible."),
-        ("2", "Select the board on screen, then pick your side below."),
-        ("3", "Press Show suggestions — an orange arrow marks Stockfish's move."),
-        ("4", "You make the move. The next arrow appears after your opponent replies."),
-        ("5", "Press F8 anytime to stop."),
-    ]
-    for number, text in steps:
-        row = tk.Frame(guide, bg=SURFACE)
-        row.pack(fill="x", padx=16, pady=3)
-        tk.Label(row, text=number, bg=RAISED, fg=ACCENT, font=(FONT, 8, "bold"), width=3).pack(side="left", padx=(0, 10))
-        tk.Label(row, text=text, bg=SURFACE, fg=TEXT, font=(FONT, 10), justify="left", anchor="w",
-                 wraplength=445).pack(side="left", fill="x", expand=True)
-    tk.Frame(guide, bg=SURFACE, height=14).pack()
+    guide = card(outer, pady=(18, 12))
+    tk.Label(guide, text="Start a new RoChess match, keep the whole board visible, select the board below, then press "
+                        "Show suggestions. An orange arrow marks the move — you make it yourself, and the next arrow "
+                        "appears after your opponent replies.",
+             bg=CARD, fg=MUTED, font=(FONT, 9), justify="left", anchor="w", wraplength=452).pack(fill="x", padx=16, pady=12)
 
-    controls = make_card(outer, pady=(0, 12))
-    tk.Frame(controls, bg=SURFACE, height=14).pack()
-    section_label(controls, "Your side").pack(fill="x", pady=(0, 8))
+    play = card(outer, pady=(0, 12))
+    play_inner = tk.Frame(play, bg=CARD)
+    play_inner.pack(fill="x", padx=16, pady=14)
+
+    tk.Label(play_inner, text="Your side", bg=CARD, fg=INK, font=(FONT, 10, "bold")).grid(row=0, column=0, sticky="w")
     color_var = tk.StringVar(value="white")
-    side_row = tk.Frame(controls, bg=SURFACE)
-    side_row.pack(fill="x", padx=16, pady=(0, 14))
-    side_buttons: dict[str, tk.Button] = {}
+    side_group = tk.Frame(play_inner, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
+    side_group.grid(row=1, column=0, sticky="w", pady=(8, 0))
+    side_widgets: dict[str, tk.Button] = {}
+
+    def paint_side() -> None:
+        for side, widget in side_widgets.items():
+            if side == color_var.get():
+                widget.configure(bg=INK, fg="#ffffff", activebackground=INK, activeforeground="#ffffff")
+            else:
+                widget.configure(bg=CARD, fg=INK, activebackground=ACCENT_SOFT, activeforeground=INK)
 
     def pick_side(value: str) -> None:
         color_var.set(value)
-        for side, button in side_buttons.items():
-            if side == value:
-                button.configure(bg=ACCENT, fg=ACCENT_DARK, activebackground=ACCENT, activeforeground=ACCENT_DARK)
-            else:
-                button.configure(bg=RAISED, fg=TEXT, activebackground="#283a4a", activeforeground=TEXT)
+        paint_side()
 
     for side, label in (("white", "♙  White"), ("black", "♟  Black")):
-        button = tk.Button(side_row, text=label, command=lambda v=side: pick_side(v), relief="flat", bd=0,
-                           highlightthickness=0, cursor="hand2", font=(FONT, 11, "bold"), padx=18, pady=9)
-        button.pack(side="left", padx=(0, 8))
-        side_buttons[side] = button
-    pick_side("white")
-    tk.Label(side_row, text="New match · all 8 ranks visible", bg=SURFACE, fg=MUTED,
-             font=(FONT, 9)).pack(side="right")
+        widget = tk.Button(side_group, text=label, command=lambda v=side: pick_side(v), relief="flat", bd=0,
+                           highlightthickness=0, takefocus=0, cursor="hand2", font=(FONT, 10, "bold"),
+                           padx=16, pady=7)
+        widget.pack(side="left", padx=3, pady=3)
+        side_widgets[side] = widget
+    paint_side()
+    caption(play_inner, "Pieces at the bottom = White · pieces at the top = Black").grid(
+        row=1, column=1, sticky="w", padx=(14, 0), pady=(8, 0))
 
-    section_label(controls, "Board").pack(fill="x", pady=(0, 8))
-    board_row = tk.Frame(controls, bg=SURFACE)
-    board_row.pack(fill="x", padx=16, pady=(0, 14))
-    select_button = flat_button(board_row, "Select chessboard on screen", lambda: choose_board(),
-                                RAISED, TEXT, "#2b3f50", pady=10, side="left")
-    selection_var = tk.StringVar(value="No board selected")
-    tk.Label(board_row, textvariable=selection_var, bg=SURFACE, fg=MUTED, font=(FONT, 9),
-             anchor="w").pack(side="left", padx=(12, 0), fill="x", expand=True)
+    board_card = card(outer, pady=(0, 12))
+    board_inner = tk.Frame(board_card, bg=CARD)
+    board_inner.pack(fill="x", padx=16, pady=14)
+    tk.Label(board_inner, text="Board", bg=CARD, fg=INK, font=(FONT, 10, "bold")).pack(anchor="w")
+    board_row = tk.Frame(board_inner, bg=CARD)
+    board_row.pack(fill="x", pady=(8, 0))
+    button(board_row, "Select board on screen", lambda: choose_board(), bg=CARD, fg=INK,
+           hover_bg=ACCENT_SOFT, bordered=True, pady=7).pack(side="left")
+    selection_var = tk.StringVar(value="Not selected")
+    tk.Label(board_row, textvariable=selection_var, bg=CARD, fg=MUTED, font=(FONT, 10), anchor="w").pack(
+        side="left", padx=(12, 0))
 
-    section_label(controls, "Engine").pack(fill="x", pady=(0, 8))
-    engine_row = tk.Frame(controls, bg=SURFACE)
-    engine_row.pack(fill="x", padx=16, pady=(0, 14))
+    engine_card = card(outer, pady=(0, 12))
+    engine_inner = tk.Frame(engine_card, bg=CARD)
+    engine_inner.pack(fill="x", padx=16, pady=14)
+    engine_head = tk.Frame(engine_inner, bg=CARD)
+    engine_head.pack(fill="x")
+    tk.Label(engine_head, text="Engine", bg=CARD, fg=INK, font=(FONT, 10, "bold")).pack(side="left")
+    button(engine_head, "Change engine…", lambda: locate_engine(), bg=CARD, fg=MUTED, hover_bg=ACCENT_SOFT,
+           hover_fg=INK, font=(FONT, 9), padx=8, pady=3).pack(side="right")
+
+    engine_row = tk.Frame(engine_inner, bg=CARD)
+    engine_row.pack(fill="x", pady=(8, 0))
+    engine_dot = tk.Canvas(engine_row, width=10, height=10, bg=CARD, highlightthickness=0)
+    engine_dot.pack(side="left", padx=(0, 8))
+    engine_var = tk.StringVar(value=DEFAULT_ENGINE.name if DEFAULT_ENGINE.exists() else "No Stockfish found")
+    engine_label = tk.Label(engine_row, textvariable=engine_var, bg=CARD, fg=INK, font=(FONT, 10))
+    engine_label.pack(side="left")
+    engine_dot.create_oval(1, 1, 9, 9, fill=ACCENT, outline="")
+    if not DEFAULT_ENGINE.exists():
+        engine_dot.create_oval(1, 1, 9, 9, fill=DANGER, outline="")
+
+    strength_row = tk.Frame(engine_inner, bg=CARD)
+    strength_row.pack(fill="x", pady=(10, 0))
+    tk.Label(strength_row, text="Strength", bg=CARD, fg=INK, font=(FONT, 10)).pack(side="left")
+    caption(strength_row, "Skill level 0–20").pack(side="left", padx=(8, 0))
     skill_var = tk.StringVar(value=str(pilot.settings.get("skill", 20)))
-    tk.Label(engine_row, text="Strength", bg=SURFACE, fg=MUTED, font=(FONT, 9)).pack(side="left", padx=(0, 6))
-    ttk.Combobox(engine_row, textvariable=skill_var, state="readonly", values=[str(n) for n in range(21)],
-                 width=4, style="Pilot.TCombobox").pack(side="left", padx=(0, 16))
-    engine_var = tk.StringVar(value="Stockfish found" if DEFAULT_ENGINE.exists() else "No Stockfish yet")
-    engine_status = tk.Label(engine_row, textvariable=engine_var, bg=SURFACE, fg=TEXT, font=(FONT, 10))
-    engine_status.pack(side="left")
-    flat_button(engine_row, "Change…", lambda: locate_engine(), RAISED, TEXT, "#2b3f50", font_size=9,
-                pady=5, side="right")
-    tk.Frame(controls, bg=SURFACE, height=4).pack()
+    stepper = tk.Frame(strength_row, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
+    stepper.pack(side="right")
+    skill_label = tk.Label(stepper, textvariable=skill_var, bg=CARD, fg=INK, font=(FONT, 10, "bold"),
+                           width=3, pady=4)
+    skill_label.pack(side="left")
 
-    status_card = make_card(outer, pady=(0, 14))
-    tk.Frame(status_card, bg=SURFACE, height=14).pack()
-    section_label(status_card, "Status").pack(fill="x", pady=(0, 8))
-    status_row = tk.Frame(status_card, bg=SURFACE)
-    status_row.pack(fill="x", padx=16, pady=(0, 14))
-    dot = tk.Canvas(status_row, width=12, height=12, bg=SURFACE, highlightthickness=0)
-    dot.create_oval(1, 1, 11, 11, fill=ACCENT, outline="")
-    dot.pack(side="left", padx=(0, 10), anchor="n", pady=(4, 0))
-    status_text = tk.Frame(status_row, bg=SURFACE)
+    def change_skill(delta: int) -> None:
+        value = min(20, max(0, int(skill_var.get()) + delta))
+        skill_var.set(str(value))
+
+    minus = button(stepper, "−", lambda: change_skill(-1), bg=CARD, fg=MUTED, hover_bg=ACCENT_SOFT, hover_fg=INK,
+                   font=(FONT, 11), padx=8, pady=2)
+    plus = button(stepper, "+", lambda: change_skill(1), bg=CARD, fg=MUTED, hover_bg=ACCENT_SOFT, hover_fg=INK,
+                  font=(FONT, 11), padx=8, pady=2)
+    minus.pack(side="left")
+    plus.pack(side="left")
+
+    status_card = card(outer, pady=(0, 16))
+    status_inner = tk.Frame(status_card, bg=CARD)
+    status_inner.pack(fill="x", padx=16, pady=14)
+    tk.Label(status_inner, text="Status", bg=CARD, fg=INK, font=(FONT, 10, "bold")).pack(anchor="w")
+    status_row = tk.Frame(status_inner, bg=CARD)
+    status_row.pack(fill="x", pady=(8, 0))
+    status_dot = tk.Canvas(status_row, width=10, height=10, bg=CARD, highlightthickness=0)
+    status_dot.pack(side="left", padx=(0, 8), anchor="n", pady=(4, 0))
+    status_dot.create_oval(1, 1, 9, 9, fill=MUTED, outline="")
+    status_text = tk.Frame(status_row, bg=CARD)
     status_text.pack(side="left", fill="x", expand=True)
     status_var = tk.StringVar(value="Ready. Select your board to begin.")
     move_var = tk.StringVar(value="Last move: —")
-    tk.Label(status_text, textvariable=status_var, bg=SURFACE, fg=TEXT, font=(FONT, 10, "bold"),
-             anchor="w", justify="left", wraplength=440).pack(anchor="w")
-    tk.Label(status_text, textvariable=move_var, bg=SURFACE, fg=MUTED, font=(FONT, 9),
-             anchor="w").pack(anchor="w", pady=(2, 0))
+    tk.Label(status_text, textvariable=status_var, bg=CARD, fg=INK, font=(FONT, 10, "bold"), anchor="w",
+             justify="left", wraplength=420).pack(anchor="w")
+    tk.Label(status_text, textvariable=move_var, bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w").pack(
+        anchor="w", pady=(3, 0))
 
-    start_button = flat_button(outer, "Show suggestions", lambda: start(), ACCENT, ACCENT_DARK, "#5be8ab",
-                               font_size=12, bold=True, pady=12, fill="x")
-    stop_button = tk.Button(outer, text="Stop  ·  F8", command=lambda: stop(), bg=RAISED, fg=DANGER,
-                            activebackground="#2b3f50", activeforeground=DANGER, relief="flat", bd=0,
-                            highlightthickness=0, cursor="hand2", font=(FONT, 10, "bold"), padx=12, pady=9)
-    stop_button.pack(fill="x", pady=(8, 0))
+    start_button = button(outer, "Show suggestions", lambda: start(), bg=INK, fg="#ffffff",
+                          hover_bg="#2c3540", font=(FONT, 11, "bold"), pady=11)
+    start_button.pack(fill="x")
+    stop_button = tk.Button(outer, text="Stop  ·  F8", command=lambda: stop(), bg=BG, fg=MUTED,
+                            activebackground=BG, activeforeground=DANGER, relief="flat", bd=0,
+                            highlightthickness=0, takefocus=0, cursor="hand2", font=(FONT, 9), pady=8)
+    stop_button.pack(fill="x", pady=(6, 0))
 
     root.update_idletasks()
+    window_w = max(500, root.winfo_reqwidth())
+    window_h = root.winfo_reqheight()
     screen_w, screen_h = root.winfo_screenwidth(), root.winfo_screenheight()
-    window_w = 560
-    window_h = min(max(640, root.winfo_reqheight() + 8), screen_h - 80)
     root.geometry(f"{window_w}x{window_h}+{max(0, (screen_w - window_w) // 2)}+{max(0, (screen_h - window_h) // 2 - 20)}")
+
     selected: Rect | None = None
     engine_path = Path(pilot.settings.get("engine_path", str(DEFAULT_ENGINE)))
 
+    def set_status_color(color: str) -> None:
+        status_dot.delete("all")
+        status_dot.create_oval(1, 1, 9, 9, fill=color, outline="")
+
     def set_start_enabled(enabled: bool) -> None:
         if enabled:
-            start_button.configure(state="normal", bg=ACCENT)
+            start_button.configure(state="normal", bg=INK, fg="#ffffff")
         else:
-            start_button.configure(state="disabled", bg="#24483b")
+            start_button.configure(state="disabled", bg="#c9c4b8", fg="#8b877d")
 
     def restore_window() -> None:
         if root.state() in ("withdrawn", "iconic"):
@@ -995,8 +1036,12 @@ def main() -> None:
             move_var.set(f"Last move: {move}")
             if pilot.running:
                 set_start_enabled(False)
+                set_status_color(ACCENT)
+                stop_button.configure(fg=DANGER)
             else:
                 set_start_enabled(True)
+                set_status_color(MUTED)
+                stop_button.configure(fg=MUTED)
                 restore_window()
         root.after(0, apply)
 
@@ -1007,9 +1052,9 @@ def main() -> None:
         if pilot.running:
             return
         if find_roblox() is None:
-            messagebox.showwarning(APP_NAME, "Open Roblox and your RoChess match first.")
+            messagebox.showwarning(APP_NAME, "Open Roblox and your RoChess match first.", parent=root)
             return
-        selection_var.set("Drag around the chessboard on screen…")
+        selection_var.set("Drag around the board…")
         root.withdraw()
         root.update_idletasks()
         time.sleep(0.2)
@@ -1018,22 +1063,27 @@ def main() -> None:
         if chosen and chosen.width >= 160 and chosen.height >= 160:
             time.sleep(0.25)
             selected = snap_board_rect(chosen)
-            selection_var.set(f"Board locked · {selected.width} × {selected.height}")
+            selection_var.set(f"Locked · {selected.width} × {selected.height}")
         else:
             selected = None
-            selection_var.set("No board selected")
+            selection_var.set("Not selected")
         restore_window()
 
     def locate_engine() -> None:
         nonlocal engine_path
-        filename = filedialog.askopenfilename(title="Choose Stockfish", filetypes=[("Executable", "*.exe")])
+        filename = filedialog.askopenfilename(title="Choose Stockfish", filetypes=[("Executable", "*.exe")], parent=root)
         if filename:
             engine_path = Path(filename)
             engine_var.set(engine_path.name)
+            engine_dot.delete("all")
+            engine_dot.create_oval(1, 1, 9, 9, fill=ACCENT, outline="")
 
     def start() -> None:
         if not selected:
-            messagebox.showinfo(APP_NAME, "Select the chessboard on your screen first.")
+            messagebox.showinfo(APP_NAME, "Select the chessboard on your screen first.", parent=root)
+            return
+        if not engine_path.exists():
+            messagebox.showwarning(APP_NAME, "Choose a Stockfish engine first with Change engine…", parent=root)
             return
         try:
             pilot.settings.update(skill=int(skill_var.get()), engine_path=str(engine_path))
@@ -1041,13 +1091,17 @@ def main() -> None:
         except OSError:
             pass
         set_start_enabled(False)
+        set_status_color(ACCENT)
         pilot.start(color_var.get(), selected, engine_path, int(skill_var.get()), 14)
         root.iconify()
 
     def stop() -> None:
         pilot.stop()
         status_var.set("Stopped")
+        move_var.set("Last move: —")
         set_start_enabled(True)
+        set_status_color(MUTED)
+        stop_button.configure(fg=MUTED)
         restore_window()
 
     class HotkeyListener:
