@@ -1,8 +1,8 @@
 # Roblox Chess Pilot
 
-A small Windows desktop helper made **specifically for the Roblox game [RoChess!](https://www.roblox.com/games/130878180532794/RoChess)**. It watches the RoChess board on your screen, asks a Stockfish engine for the best move, and draws an orange suggestion arrow over the board. You make the moves yourself.
+This application gives you move suggestions in Roblox chess games — specifically for the Roblox game **[RoChess!](https://www.roblox.com/games/130878180532794/RoChess)**, though it may work in other games. It watches the board on your screen, asks a Stockfish engine for the best move, and draws an orange suggestion arrow over the board. You make the moves yourself.
 
-> **Requires a Stockfish engine.** This app does not include Stockfish. You must download a UCI chess engine (Stockfish recommended) and point the app to it, or the app cannot suggest moves.
+> **A Stockfish engine is not included.** You will have to install one yourself — the app cannot suggest moves without it.
 
 ## Requirements
 
