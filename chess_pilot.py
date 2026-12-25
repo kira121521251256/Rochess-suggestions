@@ -150,6 +150,42 @@ def find_roblox() -> int | None:
     return windows[0] if windows else None
 
 
+def focus_roblox() -> int:
+    """Bring the Roblox window to the foreground so clicks land in the game."""
+    hwnd = find_roblox()
+    if hwnd is None:
+        raise RuntimeError("Roblox window was not found. Open RoChess first.")
+    for _ in range(4):
+        if win32gui.IsIconic(hwnd):
+            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+        win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)
+        win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
+        current = win32api.GetCurrentThreadId()
+        foreground = win32gui.GetForegroundWindow()
+        other = win32process.GetWindowThreadProcessId(foreground)[0] if foreground else 0
+        attached = False
+        if other and other != current:
+            try:
+                attached = bool(win32process.AttachThreadInput(current, other, True))
+            except Exception:
+                attached = False
+        try:
+            win32gui.BringWindowToTop(hwnd)
+            win32gui.SetForegroundWindow(hwnd)
+        except Exception:
+            pass
+        finally:
+            if attached:
+                try:
+                    win32process.AttachThreadInput(current, other, False)
+                except Exception:
+                    pass
+        time.sleep(0.2)
+        if win32gui.GetForegroundWindow() == hwnd:
+            return hwnd
+    raise RuntimeError("Couldn't bring Roblox to the front. Click the Roblox window, then try again.")
+
+
 def capture_board(rect: Rect) -> np.ndarray:
     image = ImageGrab.grab(rect.as_tuple(), all_screens=True)
     return cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
@@ -158,6 +194,27 @@ def capture_board(rect: Rect) -> np.ndarray:
 def screen_row_col(square: int, flipped: bool) -> tuple[int, int]:
     row, col = 7 - chess.square_rank(square), chess.square_file(square)
     return (7 - row, 7 - col) if flipped else (row, col)
+
+
+def square_center(rect: Rect, square: int, flipped: bool) -> tuple[int, int]:
+    row, col = screen_row_col(square, flipped)
+    return (rect.left + int((col + 0.5) * rect.width / 8),
+            rect.top + int((row + 0.5) * rect.height / 8))
+
+
+def board_changed(first: np.ndarray, second: np.ndarray) -> bool:
+    if first.shape != second.shape:
+        return True
+    small_first = cv2.resize(first, (256, 256), interpolation=cv2.INTER_AREA)
+    small_second = cv2.resize(second, (256, 256), interpolation=cv2.INTER_AREA)
+    return float(np.mean(cv2.absdiff(small_first, small_second))) > 0.8
+
+
+def tile_difference(first: np.ndarray, second: np.ndarray, square: int, flipped: bool) -> float:
+    row, col = screen_row_col(square, flipped)
+    a = PieceClassifier.tile(first, row, col)
+    b = PieceClassifier.tile(second, row, col)
+    return float(np.mean(cv2.absdiff(a, b)))
 
 
 def screen_index_to_square(index: int, flipped: bool) -> int:
@@ -679,13 +736,67 @@ class ChessPilot:
         if self.listener:
             self.listener(status, self.last_move)
 
-    def start(self, color: str, rect: Rect, engine_path: Path, skill: int, depth: int) -> None:
+    def start(self, color: str, rect: Rect, engine_path: Path, skill: int, depth: int,
+              auto_play: bool = False) -> None:
         if self.running:
             return
         self.stop_event.clear()
         self.running = True
-        self.worker = threading.Thread(target=self.play, args=(color, rect, engine_path, skill, depth), daemon=True)
+        self.worker = threading.Thread(target=self.play, args=(color, rect, engine_path, skill, depth, auto_play),
+                                       daemon=True)
         self.worker.start()
+
+    def click_square(self, rect: Rect, square: int, flipped: bool) -> None:
+        x, y = square_center(rect, square, flipped)
+        win32api.SetCursorPos((x, y))
+        time.sleep(0.12)
+        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+        time.sleep(0.06)
+        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+        time.sleep(0.12)
+
+    def auto_play_move(self, rect: Rect, classifier: PieceClassifier, board: chess.Board,
+                       move: chess.Move, flipped: bool) -> bool:
+        """Click the piece, confirm it was picked up, click the target square, confirm the move landed."""
+        expected = board.copy(stack=False)
+        expected.push(move)
+        source = chess.square_name(move.from_square)
+        target = chess.square_name(move.to_square)
+        for attempt in range(3):
+            if self.stop_event.is_set():
+                return False
+            focus_roblox()
+            before = capture_board(rect)
+            self.log(f"Auto-play: clicking {source}…")
+            self.click_square(rect, move.from_square, flipped)
+            selected = before
+            deadline = time.monotonic() + 1.2
+            while time.monotonic() < deadline and not self.stop_event.is_set():
+                time.sleep(0.1)
+                candidate = capture_board(rect)
+                if board_changed(before, candidate):
+                    selected = candidate
+                    break
+            if not board_changed(before, selected):
+                self.log(f"Couldn't confirm the piece on {source} was selected. Retrying…")
+                time.sleep(0.3)
+                continue
+            self.log(f"{source} selected — clicking {target}…")
+            time.sleep(0.15)
+            self.click_square(rect, move.to_square, flipped)
+            deadline = time.monotonic() + 2.5
+            while time.monotonic() < deadline and not self.stop_event.is_set():
+                current = capture_board(rect)
+                observed = classifier.read(current)
+                if position_matches(expected, observed):
+                    return True
+                time.sleep(0.12)
+            if self.stop_event.is_set():
+                return False
+            self.log("Move didn't register. Clearing the selection and retrying…")
+            self.click_square(rect, move.from_square, flipped)
+            time.sleep(0.3)
+        return False
 
     def wait_for_board(self, rect: Rect, classifier: PieceClassifier, board: chess.Board,
                        arrow: Image.Image | None = None) -> tuple[chess.Board, list[str]] | None:
@@ -737,7 +848,7 @@ class ChessPilot:
             if overlay is not None:
                 overlay.destroy()
 
-    def play(self, color: str, rect: Rect, engine_path: Path, skill: int, depth: int) -> None:
+    def play(self, color: str, rect: Rect, engine_path: Path, skill: int, depth: int, auto_play: bool = False) -> None:
         my_color = chess.WHITE if color == "white" else chess.BLACK
         flipped = color == "black"
         engine: Engine | None = None
@@ -766,6 +877,26 @@ class ChessPilot:
                     if self.stop_event.is_set():
                         break
                     san = board.san(move)
+                    if auto_play:
+                        self.log(f"Auto-play: {san}")
+                        placed = self.auto_play_move(rect, classifier, board, move, flipped)
+                        if self.stop_event.is_set():
+                            break
+                        if placed:
+                            board.push(move)
+                            last_move = san
+                            self.log(f"Played {san}. Waiting for opponent…", last_move)
+                        else:
+                            self.log("Auto-play couldn't place the move. Waiting for the board to change…", last_move)
+                        if not placed:
+                            result = self.wait_for_board(rect, classifier, board)
+                            if result is None:
+                                break
+                            board, texts = result
+                            if texts:
+                                last_move = " ".join(texts)
+                                self.log(f"Board updated: {last_move}.", last_move)
+                        continue
                     arrow = render_arrow(rect, move.from_square, move.to_square, flipped)
                     self.log(f"Suggested: {san}  ({chess.square_name(move.from_square)} → {chess.square_name(move.to_square)})", san)
                     result = self.wait_for_board(rect, classifier, board, arrow)
@@ -889,8 +1020,9 @@ def main() -> None:
 
     guide = card(outer, pady=(18, 12))
     tk.Label(guide, text="Start a new RoChess match, keep the whole board visible, select the board below, then press "
-                        "Show suggestions. An orange arrow marks the move — you make it yourself, and the next arrow "
-                        "appears after your opponent replies.",
+                        "Show suggestions (or Auto-play). In Suggestions an orange arrow marks the move — you make it "
+                        "yourself. In Auto-play the app clicks the piece, confirms it's selected, then clicks the "
+                        "target square for you. F8 stops at any time.",
              bg=CARD, fg=MUTED, font=(FONT, 9), justify="left", anchor="w", wraplength=452).pack(fill="x", padx=16, pady=12)
 
     play = card(outer, pady=(0, 12))
@@ -924,6 +1056,33 @@ def main() -> None:
     caption(play_inner, "Pieces at the bottom = White · pieces at the top = Black").grid(
         row=1, column=1, sticky="w", padx=(14, 0), pady=(8, 0))
 
+    tk.Label(play_inner, text="Mode", bg=CARD, fg=INK, font=(FONT, 10, "bold")).grid(
+        row=2, column=0, columnspan=2, sticky="w", pady=(14, 0))
+    mode_var = tk.StringVar(value="suggest")
+    mode_group = tk.Frame(play_inner, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
+    mode_group.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
+    mode_widgets: dict[str, tk.Button] = {}
+
+    def paint_mode() -> None:
+        for value, widget in mode_widgets.items():
+            if value == mode_var.get():
+                widget.configure(bg=INK, fg="#ffffff", activebackground=INK, activeforeground="#ffffff")
+            else:
+                widget.configure(bg=CARD, fg=INK, activebackground=ACCENT_SOFT, activeforeground=INK)
+
+    def pick_mode(value: str) -> None:
+        mode_var.set(value)
+        paint_mode()
+        update_action_label()
+
+    for value, label in (("suggest", "Suggestion arrow"), ("auto", "Auto-play (clicks for me)")):
+        widget = tk.Button(mode_group, text=label, command=lambda v=value: pick_mode(v), relief="flat", bd=0,
+                           highlightthickness=0, takefocus=0, cursor="hand2", font=(FONT, 10, "bold"),
+                           padx=16, pady=7)
+        widget.pack(side="left", padx=3, pady=3)
+        mode_widgets[value] = widget
+    paint_mode()
+
     board_card = card(outer, pady=(0, 12))
     board_inner = tk.Frame(board_card, bg=CARD)
     board_inner.pack(fill="x", padx=16, pady=14)
@@ -935,6 +1094,8 @@ def main() -> None:
     selection_var = tk.StringVar(value="Not selected")
     tk.Label(board_row, textvariable=selection_var, bg=CARD, fg=MUTED, font=(FONT, 10), anchor="w").pack(
         side="left", padx=(12, 0))
+    button(board_row, "Auto scan", lambda: auto_scan(), bg=CARD, fg=INK,
+           hover_bg=ACCENT_SOFT, bordered=True, pady=7).pack(side="right")
 
     engine_card = card(outer, pady=(0, 12))
     engine_inner = tk.Frame(engine_card, bg=CARD)
@@ -1003,6 +1164,9 @@ def main() -> None:
                             activebackground=BG, activeforeground=DANGER, relief="flat", bd=0,
                             highlightthickness=0, takefocus=0, cursor="hand2", font=(FONT, 9), pady=8)
     stop_button.pack(fill="x", pady=(6, 0))
+
+    def update_action_label() -> None:
+        start_button.configure(text="Auto-play" if mode_var.get() == "auto" else "Show suggestions")
 
     root.update_idletasks()
     window_w = max(500, root.winfo_reqwidth())
@@ -1078,6 +1242,66 @@ def main() -> None:
             engine_dot.delete("all")
             engine_dot.create_oval(1, 1, 9, 9, fill=ACCENT, outline="")
 
+    snapshot_image = None
+    snapshot_label: tk.Label | None = None
+
+    def auto_scan() -> None:
+        """Instantly grab the current board, save a snapshot and read the position."""
+        nonlocal snapshot_image, snapshot_label
+        if pilot.running:
+            return
+        rect = selected
+        if rect is None:
+            hwnd = find_roblox()
+            if hwnd is not None:
+                left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+                try:
+                    rect = snap_board_rect(Rect(left, top, right, bottom))
+                    if checker_contrast(capture_board(rect)) <= 12:
+                        rect = None
+                except Exception:
+                    rect = None
+        if rect is None:
+            status_var.set("Auto scan: couldn't find the board. Use Select board on screen first.")
+            return
+        try:
+            snapshot = capture_board(rect)
+            snapshot_path = ROOT / "auto-scan.png"
+            cv2.imwrite(str(snapshot_path), snapshot)
+            status_var.set("Auto scan: snapshot saved.")
+            move_var.set("Reading the position…")
+            root.update_idletasks()
+            flipped = color_var.get() == "black"
+            summary = None
+            for try_flipped in (flipped, not flipped):
+                classifier = PieceClassifier(try_flipped)
+                if classifier.learn(snapshot, chess.Board()) < 12:
+                    continue
+                found = reconstruct_position(classifier.read(snapshot))
+                if found is not None:
+                    side = "White" if found.turn == chess.WHITE else "Black"
+                    pieces = chess.popcount(found.occupied)
+                    summary = f"{pieces} pieces · {side} to move · {found.fen()}"
+                    break
+            if summary is None:
+                status_var.set("Auto scan: snapshot saved, but couldn't read the position.")
+            else:
+                status_var.set("Auto scan: " + summary)
+                move_var.set(f"Snapshot saved to {snapshot_path.name}")
+            try:
+                from PIL import ImageTk
+
+                preview = Image.fromarray(cv2.cvtColor(snapshot, cv2.COLOR_BGR2RGB)).resize((168, 168), Image.Resampling.LANCZOS)
+                snapshot_image = ImageTk.PhotoImage(preview)
+                if snapshot_label is None:
+                    snapshot_label = tk.Label(board_inner, bg=CARD, bd=0)
+                    snapshot_label.pack(anchor="w", pady=(10, 0))
+                snapshot_label.configure(image=snapshot_image)
+            except Exception:
+                pass
+        except Exception as exc:
+            status_var.set(f"Auto scan failed: {exc}")
+
     def start() -> None:
         if not selected:
             messagebox.showinfo(APP_NAME, "Select the chessboard on your screen first.", parent=root)
@@ -1092,7 +1316,8 @@ def main() -> None:
             pass
         set_start_enabled(False)
         set_status_color(ACCENT)
-        pilot.start(color_var.get(), selected, engine_path, int(skill_var.get()), 14)
+        pilot.start(color_var.get(), selected, engine_path, int(skill_var.get()), 14,
+                    auto_play=mode_var.get() == "auto")
         root.iconify()
 
     def stop() -> None:
@@ -1102,6 +1327,7 @@ def main() -> None:
         set_start_enabled(True)
         set_status_color(MUTED)
         stop_button.configure(fg=MUTED)
+        update_action_label()
         restore_window()
 
     class HotkeyListener:
